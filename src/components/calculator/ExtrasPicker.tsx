@@ -1,10 +1,11 @@
 "use client";
 
-import { Minus, Plus, Search } from "lucide-react";
+import { Minus, Plus, Search, X } from "lucide-react";
 import { EXTRAS, EXTRA_QUANTITY, FIXED_EXTRAS, INSPECTION_EXTRAS } from "@/lib/pricing/extras";
 import type { ExtraKind, PricingSettings } from "@/lib/pricing/types";
 import type { ExtraDraft } from "./draft";
 import { extraUnitPrice, extraWorking } from "./prices";
+import { SELECTED_CARD, SelectedBadge, UNSELECTED_CARD } from "./Selection";
 
 /** − 3 + buttons. Going below 1 removes the option (deselects it). */
 export function QuantityStepper({
@@ -67,9 +68,10 @@ function ExtraRow({
 }) {
   const def = EXTRAS[kind];
   return (
-    <li className={`rounded-2xl p-4 ring-1 transition ${selected ? "bg-brand-50/50 ring-brand-600" : "bg-white ring-ink-900/12"}`}>
+    <li className={`rounded-2xl p-4 transition ${selected ? SELECTED_CARD : `${UNSELECTED_CARD} hover:ring-brand-600`}`}>
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="min-w-0 flex-1">
+          {selected && <SelectedBadge className="mb-2" />}
           <p className="font-semibold text-ink-950">{def.name}</p>
           <p className="text-sm text-ink-600">{def.note}</p>
           <p className={`mt-1 text-sm font-semibold ${def.inspection ? "text-ink-800" : "text-brand-600"}`}>
@@ -86,12 +88,17 @@ function ExtraRow({
         )}
       </div>
       {selected && (
-        <div className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-ink-950/8 pt-3 text-[15px]">
+        <div className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-brand-600/20 pt-3 text-[15px]">
           <span aria-live="polite" className={error ? "text-red-700" : def.inspection ? "text-ink-800" : "font-semibold text-ink-950"}>
             {error ?? (selected.quantity !== null ? extraWorking(kind, selected.quantity, pricing) : "Please enter a quantity")}
           </span>
-          <button type="button" onClick={onRemove} className="text-sm font-medium text-ink-600 underline underline-offset-2 hover:text-red-700">
-            Remove
+          <button
+            type="button"
+            onClick={onRemove}
+            className="inline-flex min-h-10 items-center gap-1.5 rounded-full bg-white px-4 text-sm font-semibold text-red-700 ring-1 ring-red-700/30 transition hover:bg-red-50"
+          >
+            <X className="size-4" aria-hidden />
+            Remove<span className="sr-only"> {def.name.toLowerCase()}</span>
           </button>
         </div>
       )}

@@ -7,7 +7,7 @@
  */
 import { NextResponse } from "next/server";
 import { z } from "zod";
-import { customerDetailsSchema, generateReference, isUuid, normalisePostcode } from "@/lib/enquiry";
+import { URGENCY_LABELS, customerDetailsSchema, generateReference, isUuid, jobTimingSchema, normalisePostcode } from "@/lib/enquiry";
 import { sendNotification } from "@/lib/notifications";
 import { calculateQuote, formatPence } from "@/lib/pricing/engine";
 import { LIMITS, quoteItemsSchema } from "@/lib/pricing/schema";
@@ -23,6 +23,8 @@ const bodySchema = z.object({
   draftId: z.string().refine(isUuid),
   items: quoteItemsSchema,
   customer: customerDetailsSchema,
+  /** When the work should be completed and how urgently (requests only – never changes the price) */
+  timing: jobTimingSchema,
   photos: z
     .array(
       z.object({
@@ -58,7 +60,7 @@ export async function POST(request: Request) {
     const issue = parsed.error.issues[0];
     return NextResponse.json({ error: issue?.message ?? "Please check your details and try again." }, { status: 400 });
   }
-  const { draftId, items, customer, photos, website } = parsed.data;
+  const { draftId, items, customer, timing, photos, website } = parsed.data;
 
   // Bot filled in the hidden field: pretend success, save nothing.
   if (website && website.trim() !== "") {
@@ -113,6 +115,10 @@ export async function POST(request: Request) {
         preferred_contact: customer.preferredContact,
         preferred_start_date: customer.preferredStartDate || null,
         comments: customer.comments || null,
+        completion_preference: timing.completionPreference,
+        preferred_completion_date: timing.preferredCompletionDate,
+        urgency: timing.urgency,
+        urgency_notes: timing.urgencyNotes,
         items,
         breakdown: quote,
         pricing_snapshot: pricing,
@@ -157,7 +163,8 @@ export async function POST(request: Request) {
     if (error) console.error("Photo records insert failed (enquiry still saved)", error);
   }
 
-  await sendNotification(`New painting enquiry ${reference} – ${customer.fullName}`, [
+  const urgentTag = timing.urgency === "standard" ? "" : ` [${timing.urgency.toUpperCase()}]`;
+  await sendNotification(`New painting enquiry ${reference}${urgentTag} – ${customer.fullName}`, [
     `Reference: ${reference}`,
     `Name: ${customer.fullName}`,
     `Phone: ${customer.phone}`,
@@ -165,7 +172,10 @@ export async function POST(request: Request) {
     `Postcode: ${normalisePostcode(customer.postcode)}`,
     `Preferred contact: ${customer.preferredContact}`,
     `Preferred start: ${customer.preferredStartDate || "Not given"}`,
-    `Estimated labour: ${quote.hasPricedItems ? formatPence(quote.totalPence) : "Manual quote needed"}`,
+    `Completion wanted: ${timing.preferredCompletionDate ? `by ${timing.preferredCompletionDate} (requested, not guaranteed)` : "No specific date – flexible"}`,
+    `Urgency: ${URGENCY_LABELS[timing.urgency]}`,
+    timing.urgencyNotes ? `Urgency notes: ${timing.urgencyNotes}` : "",
+    `Estimated labour: ${quote.hasPricedItems ? formatPence(quote.totalPence) : "Manual quote needed"}${timing.urgency === "standard" ? "" : " (normal price – no rush fee added; agree any extra charge with the customer)"}`,
     quote.requiresManualQuote ? "⚠ Some items need a manual quotation" : "",
     quote.needsReview ? "⚠ Some items are flagged for review" : "",
     `Photos: ${photos.length}`,

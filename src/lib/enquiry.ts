@@ -27,6 +27,78 @@ export const customerDetailsSchema = z.object({
 
 export type CustomerDetails = z.infer<typeof customerDetailsSchema>;
 
+// ---------------------------------------------------------------------
+// When the customer wants the work done, and how urgently.
+// A requested date and an urgency level only – never a guaranteed booking,
+// and urgency never changes the calculated price (any extra labour charge
+// for an urgent or rush job is agreed with the customer by the business).
+// ---------------------------------------------------------------------
+export const COMPLETION_PREFERENCES = ["flexible", "by_date"] as const;
+export const URGENCY_LEVELS = ["standard", "urgent", "rush"] as const;
+export type CompletionPreference = (typeof COMPLETION_PREFERENCES)[number];
+export type UrgencyLevel = (typeof URGENCY_LEVELS)[number];
+
+export const URGENCY_LABELS: Record<UrgencyLevel, string> = {
+  standard: "Standard – flexible",
+  urgent: "Urgent – earliest available appointment",
+  rush: "Rush – prioritise as soon as possible",
+};
+
+/** Latest completion date a customer can request (about two years ahead). */
+export const MAX_COMPLETION_DAYS_AHEAD = 730;
+export const MAX_URGENCY_NOTES = 500;
+
+/** Today's date in the UK, as YYYY-MM-DD. */
+export function ukToday(now = new Date()): string {
+  return new Intl.DateTimeFormat("en-CA", { timeZone: "Europe/London", year: "numeric", month: "2-digit", day: "2-digit" }).format(now);
+}
+
+/** Adds whole days to a YYYY-MM-DD date (calendar arithmetic, no time zones involved). */
+export function addDays(isoDate: string, days: number): string {
+  const d = new Date(`${isoDate}T00:00:00Z`);
+  d.setUTCDate(d.getUTCDate() + days);
+  return d.toISOString().slice(0, 10);
+}
+
+/** True only for a real calendar date written as YYYY-MM-DD (rejects 2027-02-30 etc.). */
+export function isRealIsoDate(value: string): boolean {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
+  const d = new Date(`${value}T00:00:00Z`);
+  return !Number.isNaN(d.getTime()) && d.toISOString().slice(0, 10) === value;
+}
+
+export const jobTimingSchema = z
+  .object({
+    completionPreference: z.enum(COMPLETION_PREFERENCES, "Please tell us when you'd like the work completed"),
+    preferredCompletionDate: z.string().trim().optional(),
+    urgency: z.enum(URGENCY_LEVELS, "Please tell us how urgently you need the work"),
+    urgencyNotes: z.string().trim().max(MAX_URGENCY_NOTES, `Please keep this under ${MAX_URGENCY_NOTES} characters`).optional(),
+  })
+  .superRefine((v, ctx) => {
+    if (v.completionPreference !== "by_date") return;
+    const date = v.preferredCompletionDate ?? "";
+    const today = ukToday();
+    if (!date) {
+      ctx.addIssue({ code: "custom", path: ["preferredCompletionDate"], message: "Please choose your preferred completion date" });
+    } else if (!isRealIsoDate(date)) {
+      ctx.addIssue({ code: "custom", path: ["preferredCompletionDate"], message: "Please choose a valid date" });
+    } else if (date <= today) {
+      ctx.addIssue({ code: "custom", path: ["preferredCompletionDate"], message: "Please choose a date in the future" });
+    } else if (date > addDays(today, MAX_COMPLETION_DAYS_AHEAD)) {
+      ctx.addIssue({ code: "custom", path: ["preferredCompletionDate"], message: "Please choose a date within the next two years" });
+    }
+  })
+  // Keep only what applies: no date unless "by a certain date", no notes for a standard job
+  .transform((v) => ({
+    completionPreference: v.completionPreference,
+    preferredCompletionDate: v.completionPreference === "by_date" ? v.preferredCompletionDate! : null,
+    urgency: v.urgency,
+    urgencyNotes: v.urgency !== "standard" && v.urgencyNotes ? v.urgencyNotes : null,
+  }));
+
+export type JobTimingInput = z.input<typeof jobTimingSchema>;
+export type JobTiming = z.output<typeof jobTimingSchema>;
+
 // Enquiry statuses are the booking statuses (see lib/payments/booking.ts)
 export { BOOKING_STATUSES as ENQUIRY_STATUSES, bookingStatusLabel as statusLabel } from "@/lib/payments/booking";
 export type { BookingStatus as EnquiryStatus } from "@/lib/payments/booking";

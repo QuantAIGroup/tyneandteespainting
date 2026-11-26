@@ -1,21 +1,67 @@
 import Link from "next/link";
 import { telHref } from "@/config/site";
 import { notFound } from "next/navigation";
-import { ArrowLeft, Mail, MapPin, Phone } from "lucide-react";
+import { ArrowLeft, CalendarClock, Mail, MapPin, Phone } from "lucide-react";
 import { requireAdmin } from "@/lib/auth";
-import { isUuid } from "@/lib/enquiry";
+import { URGENCY_LABELS, isUuid, type UrgencyLevel } from "@/lib/enquiry";
+import { formatPence } from "@/lib/pricing/engine";
 import { ceilingArea, roomWallArea } from "@/lib/pricing/engine";
 import { EXTRAS, INSPECTION_MESSAGE, describeQuantity } from "@/lib/pricing/extras";
 import type { PricingSettings, QuoteItem, QuoteResult } from "@/lib/pricing/types";
 import { createSessionClient } from "@/lib/supabase/server";
 import { QuoteBreakdown } from "@/components/calculator/QuoteBreakdown";
 import { StatusBadge } from "../../StatusBadge";
+import { UrgencyBadge, formatIsoDate } from "../../UrgencyBadge";
 import { EnquiryActions, NotesForm } from "./EnquiryControls";
 import { PaymentPanel } from "./PaymentPanel";
 
 const SURFACE: Record<string, string> = { good: "Good condition", minor_defects: "Small nail holes / minor cracks (included)", major_damage: "Larger cracks or damage", bare_wood: "Bare / new wood" };
 const yesNo = (b: boolean) => (b ? "Yes" : "No");
 const m = (n: number) => `${n.toFixed(2)} m`;
+
+/** When the customer wants the work done and how urgently – requests only, never part of the price. */
+function JobTiming({ enquiry, estimate }: { enquiry: Record<string, unknown>; estimate: string }) {
+  const preference = enquiry.completion_preference as string | null;
+  const date = enquiry.preferred_completion_date as string | null;
+  const urgency = enquiry.urgency as UrgencyLevel | null;
+  const notes = enquiry.urgency_notes as string | null;
+  const asked = preference !== null || urgency !== null;
+  return (
+    <section className="rounded-xl bg-white p-6 ring-1 ring-ink-900/10">
+      <div className="flex flex-wrap items-center gap-3">
+        <h2 className="flex items-center gap-2 font-sans text-lg font-semibold">
+          <CalendarClock className="size-5 text-brand-600" aria-hidden /> Timing &amp; urgency
+        </h2>
+        <UrgencyBadge urgency={urgency} />
+      </div>
+      {!asked ? (
+        <p className="mt-3 text-sm text-ink-600">Not asked – this enquiry was made before the timing questions were added.</p>
+      ) : (
+        <>
+          {(urgency === "urgent" || urgency === "rush") && (
+            <p className="mt-3 rounded-lg bg-amber-50 p-3 text-sm text-amber-950 ring-1 ring-amber-200">
+              The customer asked for {urgency === "rush" ? "a rush job" : "an urgent job"}. No rush fee has been added to the estimate. If it needs extra labour, agree any additional charge with the customer before setting the final price.
+            </p>
+          )}
+          <dl className="mt-4 grid gap-x-6 gap-y-1.5 text-sm sm:grid-cols-[200px_1fr]">
+            <dt className="text-ink-600">Completion wanted</dt>
+            <dd className="text-ink-950">{preference === "by_date" && date ? <><strong>By {formatIsoDate(date)}</strong> <span className="text-ink-600">(requested, not guaranteed)</span></> : "No specific date – flexible"}</dd>
+            <dt className="text-ink-600">Urgency</dt>
+            <dd className="text-ink-950">{urgency ? URGENCY_LABELS[urgency] : "Not given"}</dd>
+            {urgency !== "standard" && (
+              <>
+                <dt className="text-ink-600">Reason given</dt>
+                <dd className="whitespace-pre-wrap text-ink-950">{notes || "None given"}</dd>
+              </>
+            )}
+            <dt className="text-ink-600">Normal calculated labour estimate</dt>
+            <dd className="font-semibold text-ink-950">{estimate}</dd>
+          </dl>
+        </>
+      )}
+    </section>
+  );
+}
 
 function ItemDetails({ item }: { item: QuoteItem }) {
   const rows: [string, string][] = [];
@@ -94,6 +140,7 @@ export default async function EnquiryPage({ params }: PageProps<"/admin/enquirie
       <div className="mt-4 flex flex-wrap items-center gap-4">
         <h1 className="font-mono text-3xl">{enquiry.reference as string}</h1>
         <StatusBadge status={enquiry.status as string} />
+        <UrgencyBadge urgency={enquiry.urgency as string | null} />
       </div>
       <p className="mt-1 text-ink-600">Received {created}</p>
 
@@ -136,6 +183,8 @@ export default async function EnquiryPage({ params }: PageProps<"/admin/enquirie
               </div>
             )}
           </section>
+
+          <JobTiming enquiry={enquiry} estimate={breakdown.hasPricedItems ? `${formatPence(breakdown.totalPence)} (no rush fee included)` : "Manual quote needed"} />
 
           <section>
             <h2 className="font-sans text-lg font-semibold">Rooms, measurements & condition</h2>

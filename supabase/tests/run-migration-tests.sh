@@ -240,4 +240,30 @@ fresh mig_c; seed_customers mig_c; $P -d mig_c -f "$M" >/dev/null
 if CONFIRM_NOT_PRODUCTION=yes CONFIRM_DATABASE="$PGHOST/mig_c" PGDATABASE=mig_c supabase/tests/concurrency-tests.sh; then pass "all concurrency tests passed"; else fail "concurrency tests failed"; fi
 $P -d postgres -c "drop database if exists mig_c" >/dev/null
 
+echo "== 16. Job timing (completion date and urgency): existing records untouched, rules enforced, safe to re-run"
+J=supabase/migrations/20261126180000_enquiry_job_timing.sql
+fresh mig_j; seed_customers mig_j; $P -d mig_j -f "$M" >/dev/null
+before=$(q mig_j "select md5(string_agg(to_jsonb(e)::text, '|' order by id)) from public.enquiries e")
+$P -d mig_j -f "$J" >/dev/null && $P -d mig_j -f "$J" >/dev/null && pass "job timing migration applied, then re-run safely"
+after=$(q mig_j "select md5(string_agg((to_jsonb(e) - 'completion_preference' - 'preferred_completion_date' - 'urgency' - 'urgency_notes')::text, '|' order by id)) from public.enquiries e")
+[ "$before" = "$after" ] && pass "existing enquiries unchanged" || fail "existing enquiries changed"
+[ "$(q mig_j "select count(*) from public.enquiries where completion_preference is not null or preferred_completion_date is not null or urgency is not null or urgency_notes is not null")" = 0 ] && pass "existing enquiries have no timing answers (shown as 'not asked')" || fail "timing values were invented for existing enquiries"
+jins() { # $1 = completion_preference, $2 = date, $3 = urgency, $4 = notes (SQL literals)
+  $P -d mig_j -c "insert into public.enquiries (reference, full_name, email, phone, postcode, preferred_contact, items, breakdown, pricing_snapshot, estimated_total_pence, completion_preference, preferred_completion_date, urgency, urgency_notes)
+                  values ('J-' || gen_random_uuid(), 'T', 't@example.invalid', '07000000000', 'NE1 1AA', 'phone', '[]', '{}', '{}', 0, $1, $2, $3, $4)" >/dev/null 2>&1
+}
+jins "'flexible'" null "'standard'" null && pass "accepts: flexible, standard" || fail "rejected flexible/standard"
+jins "'by_date'" "'2027-03-01'" "'rush'" "'Selling the house'" && pass "accepts: completed by a date, rush, with a reason" || fail "rejected by_date/rush"
+jins "'flexible'" null "'urgent'" null && pass "accepts: urgent without a reason (the reason is optional)" || fail "rejected urgent without notes"
+jins "'by_date'" null "'standard'" null && fail "accepted 'by a certain date' without a date" || pass "refuses: 'by a certain date' without a date"
+jins "'flexible'" "'2027-03-01'" "'standard'" null && fail "accepted a date with 'flexible'" || pass "refuses: a date with 'flexible'"
+jins "'flexible'" null "'standard'" "'why'" && fail "accepted urgency notes on a standard job" || pass "refuses: urgency notes on a standard job"
+jins "'flexible'" null "'urgent'" "''" && fail "accepted empty urgency notes" || pass "refuses: empty urgency notes (must be absent instead)"
+jins "'flexible'" null "'urgent'" "repeat('x', 501)" && fail "accepted 501-character notes" || pass "refuses: urgency notes over 500 characters"
+jins "'flexible'" null "'asap'" null && fail "accepted an unknown urgency" || pass "refuses: an unknown urgency level"
+jins "'soon'" null "'standard'" null && fail "accepted an unknown completion preference" || pass "refuses: an unknown completion preference"
+jins null null "'rush'" null && fail "accepted urgency without a completion answer" || pass "refuses: a half-answered timing section"
+if $P -d mig_j -c "insert into public.enquiries (reference, full_name, email, phone, postcode, preferred_contact, items, breakdown, pricing_snapshot, estimated_total_pence, status, completion_preference, urgency) values ('J-X', 'T', 't@example.invalid', '07000000000', 'NE1 1AA', 'phone', '[]', '{}', '{}', 0, 'price_agreed', 'flexible', 'standard')" >/dev/null 2>&1; then fail "revision 11 protection lost"; else pass "revision 11 protections still apply (a new enquiry can't start with an agreed price)"; fi
+$P -d postgres -c "drop database if exists mig_j" >/dev/null
+
 echo "== All migration checks passed"

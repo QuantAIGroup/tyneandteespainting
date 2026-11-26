@@ -6,6 +6,7 @@ import { LEGACY_STATUSES } from "@/lib/payments/status-transitions";
 import { formatPence } from "@/lib/pricing/engine";
 import { createSessionClient } from "@/lib/supabase/server";
 import { StatusBadge } from "./StatusBadge";
+import { UrgencyBadge, formatIsoDate } from "./UrgencyBadge";
 
 interface EnquiryRow {
   id: string;
@@ -19,6 +20,8 @@ interface EnquiryRow {
   agreed_price_pence: number | null;
   deposit_paid_pence: number | null;
   created_at: string;
+  urgency: string | null;
+  preferred_completion_date: string | null;
   enquiry_photos: { count: number }[];
 }
 
@@ -30,7 +33,7 @@ export default async function EnquiriesPage({ searchParams }: PageProps<"/admin"
   const supabase = (await createSessionClient())!;
   let query = supabase
     .from("enquiries")
-    .select("id, reference, status, full_name, postcode, estimated_total_pence, requires_manual_quote, needs_review, agreed_price_pence, deposit_paid_pence, created_at, enquiry_photos(count)")
+    .select("id, reference, status, full_name, postcode, estimated_total_pence, requires_manual_quote, needs_review, agreed_price_pence, deposit_paid_pence, created_at, urgency, preferred_completion_date, enquiry_photos(count)")
     .order("created_at", { ascending: false })
     .limit(200);
   if (filter) query = query.eq("status", filter);
@@ -96,7 +99,13 @@ export default async function EnquiriesPage({ searchParams }: PageProps<"/admin"
                 <td className="px-4 py-3 text-right font-semibold">{r.agreed_price_pence ? formatPence(r.agreed_price_pence) : "—"}</td>
                 <td className="px-4 py-3 text-right font-semibold text-brand-700">{r.deposit_paid_pence ? formatPence(r.deposit_paid_pence) : "—"}</td>
                 <td className="px-4 py-3">
-                  <span className="flex gap-2 text-ink-600">
+                  <span className="flex flex-wrap items-center gap-2 text-ink-600">
+                    <UrgencyBadge urgency={r.urgency} />
+                    {r.preferred_completion_date && (
+                      <span className="whitespace-nowrap text-xs font-medium text-ink-800" title="Requested completion date (not guaranteed)">
+                        By {formatIsoDate(r.preferred_completion_date)}
+                      </span>
+                    )}
                     {r.requires_manual_quote && <AlertTriangle className="size-4 text-brand-600" aria-label="Manual quote needed" />}
                     {r.needs_review && <Info className="size-4 text-brand-600" aria-label="Flagged for review" />}
                     {(r.enquiry_photos?.[0]?.count ?? 0) > 0 && (

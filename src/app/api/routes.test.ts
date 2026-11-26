@@ -51,6 +51,14 @@ beforeEach(() => {
 describe("quote request submission", () => {
   const draftId = "6f1c2f4e-3a52-4b8e-9b1d-2f7a9c0d1e23";
   const customer = { fullName: "Sam Customer", email: "Sam@Example.com", phone: "07700 900123", postcode: "ne2 1ab", preferredContact: "phone" };
+  const timing = { completionPreference: "flexible", urgency: "standard" };
+  /** A date the given number of days after today in the UK */
+  const inDays = (n: number) => {
+    const today = new Intl.DateTimeFormat("en-CA", { timeZone: "Europe/London" }).format(new Date());
+    const d = new Date(`${today}T00:00:00Z`);
+    d.setUTCDate(d.getUTCDate() + n);
+    return d.toISOString().slice(0, 10);
+  };
   const items = [
     { id: "r1", type: "bedroom", label: "Bedroom 1", measurementMode: "simple", length: 4, width: 3.5, height: 2.4, walls: [], includeCeiling: true, coats: 2, condition: { surface: "good", newlySkimmed: false, colourChange: "similar", wallpaperToRemove: false, dampOrStains: false } },
     { id: "s1", type: "skirting", label: "Skirting boards", linearMetres: 8.5, coats: 2, condition: "good" },
@@ -61,7 +69,7 @@ describe("quote request submission", () => {
   it("saves the enquiry, one row per room/extra, and the photo records", async () => {
     const photoPath = `pending/${draftId}/a.jpg`;
     db.addFile("enquiry-photos", photoPath);
-    const res = await submitEnquiry(json({ draftId, items, customer, photos: [{ path: photoPath, fileName: "room.jpg", contentType: "image/jpeg", size: 2048 }], website: "" }));
+    const res = await submitEnquiry(json({ draftId, items, customer, timing, photos: [{ path: photoPath, fileName: "room.jpg", contentType: "image/jpeg", size: 2048 }], website: "" }));
     const body = await res.json();
     expect(res.status).toBe(200);
     expect(body.reference).toMatch(/\S+/);
@@ -86,48 +94,86 @@ describe("quote request submission", () => {
   });
 
   it("recalculates the price on the server – a tampered price from the browser is ignored", async () => {
-    await submitEnquiry(json({ draftId, items: [items[1]], customer, photos: [], totalPence: 1, estimated_total_pence: 1 }));
+    await submitEnquiry(json({ draftId, items: [items[1]], customer, timing, photos: [], totalPence: 1, estimated_total_pence: 1 }));
     expect(db.table("enquiries")[0].estimated_total_pence).toBe(4675);
   });
 
   it("rejects photos from another enquiry's folder", async () => {
-    const res = await submitEnquiry(json({ draftId, items, customer, photos: [{ path: "pending/other/a.jpg", contentType: "image/jpeg", size: 10 }] }));
+    const res = await submitEnquiry(json({ draftId, items, customer, timing, photos: [{ path: "pending/other/a.jpg", contentType: "image/jpeg", size: 10 }] }));
     expect(res.status).toBe(400);
     expect(db.table("enquiries")).toHaveLength(0);
   });
 
   it("rejects a photo that didn't finish uploading", async () => {
-    const res = await submitEnquiry(json({ draftId, items, customer, photos: [{ path: `pending/${draftId}/missing.jpg`, contentType: "image/jpeg", size: 10 }] }));
+    const res = await submitEnquiry(json({ draftId, items, customer, timing, photos: [{ path: `pending/${draftId}/missing.jpg`, contentType: "image/jpeg", size: 10 }] }));
     expect(res.status).toBe(400);
     expect(db.table("enquiries")).toHaveLength(0);
   });
 
   it("asks very large jobs to call instead of failing to save", async () => {
     const huge = { ...items[0], length: 1000, width: 1000, height: 20, includeCeiling: false }; // 80,000 m² of wall
-    const res = await submitEnquiry(json({ draftId, items: [huge], customer, photos: [] }));
+    const res = await submitEnquiry(json({ draftId, items: [huge], customer, timing, photos: [] }));
     // 80,000 m² × £5.50 = £440,000 – still under the £1,000,000 per-room limit, so it saves
     expect(res.status).toBe(200);
     db.tables = {};
-    const res2 = await submitEnquiry(json({ draftId, items: [huge, { ...huge, id: "r2" }], customer, photos: [] }));
+    const res2 = await submitEnquiry(json({ draftId, items: [huge, { ...huge, id: "r2" }], customer, timing, photos: [] }));
     expect(res2.status).toBe(200); // the limit is per room, not per enquiry
   });
 
   it("rejects invalid measurements and quantities", async () => {
-    expect((await submitEnquiry(json({ draftId, items: [{ ...items[1], linearMetres: 0 }], customer, photos: [] }))).status).toBe(400);
-    expect((await submitEnquiry(json({ draftId, items: [{ ...items[2], quantity: 0 }], customer, photos: [] }))).status).toBe(400);
+    expect((await submitEnquiry(json({ draftId, items: [{ ...items[1], linearMetres: 0 }], customer, timing, photos: [] }))).status).toBe(400);
+    expect((await submitEnquiry(json({ draftId, items: [{ ...items[2], quantity: 0 }], customer, timing, photos: [] }))).status).toBe(400);
     expect(db.table("enquiries")).toHaveLength(0);
   });
 
   it("removes the enquiry again if the room records can't be saved (no half-saved records)", async () => {
     db.failInsertOn.add("quote_rooms");
-    const res = await submitEnquiry(json({ draftId, items, customer, photos: [] }));
+    const res = await submitEnquiry(json({ draftId, items, customer, timing, photos: [] }));
     expect(res.status).toBe(500);
     expect(db.table("enquiries")).toHaveLength(0);
   });
 
   it("quietly ignores spam bots (hidden field filled in)", async () => {
-    const res = await submitEnquiry(json({ draftId, items, customer, photos: [], website: "http://spam" }));
+    const res = await submitEnquiry(json({ draftId, items, customer, timing, photos: [], website: "http://spam" }));
     expect(res.status).toBe(200);
+    expect(db.table("enquiries")).toHaveLength(0);
+  });
+
+  it("saves when and how urgently the work is wanted – without changing the price", async () => {
+    const date = inDays(30);
+    const res = await submitEnquiry(json({ draftId, items: [items[1]], customer, timing: { completionPreference: "by_date", preferredCompletionDate: date, urgency: "rush", urgencyNotes: "  New tenant moving in  " }, photos: [] }));
+    expect(res.status).toBe(200);
+    const [enquiry] = db.table("enquiries");
+    expect(enquiry).toMatchObject({ completion_preference: "by_date", preferred_completion_date: date, urgency: "rush", urgency_notes: "New tenant moving in" });
+    expect(enquiry.estimated_total_pence).toBe(4675); // same as a standard job: no rush fee is ever added
+    expect(emails[0].subject).toContain("[RUSH]");
+    expect(emails[0].lines.join("\n")).toContain(`Completion wanted: by ${date} (requested, not guaranteed)`);
+    expect(emails[0].lines.join("\n")).toContain("no rush fee added");
+  });
+
+  it("saves a flexible, standard job with no date or notes (anything that doesn't apply is dropped)", async () => {
+    await submitEnquiry(json({ draftId, items: [items[1]], customer, timing: { completionPreference: "flexible", preferredCompletionDate: inDays(10), urgency: "standard", urgencyNotes: "ignored" }, photos: [] }));
+    expect(db.table("enquiries")[0]).toMatchObject({ completion_preference: "flexible", preferred_completion_date: null, urgency: "standard", urgency_notes: null });
+  });
+
+  it("only sends the services still selected – a removed room is not in the enquiry", async () => {
+    // The customer added a bedroom, skirting and door frames, then removed the bedroom: the browser sends only what's left
+    await submitEnquiry(json({ draftId, items: [items[1], items[2]], customer, timing, photos: [] }));
+    const [enquiry] = db.table("enquiries");
+    expect((enquiry.items as { type: string }[]).map((i) => i.type)).toEqual(["skirting", "extra"]);
+    expect(db.table("quote_rooms").map((r) => r.item_type)).toEqual(["skirting", "extra"]);
+    expect(enquiry.estimated_total_pence).toBe(4675 + 9000);
+  });
+
+  it("rejects missing or invalid timing answers", async () => {
+    const send = (t: unknown) => submitEnquiry(json({ draftId, items: [items[1]], customer, timing: t, photos: [] }));
+    expect((await send(undefined)).status).toBe(400);
+    expect((await send({ completionPreference: "by_date", urgency: "standard" })).status).toBe(400); // no date
+    expect((await send({ completionPreference: "by_date", preferredCompletionDate: inDays(0), urgency: "standard" })).status).toBe(400); // today
+    expect((await send({ completionPreference: "by_date", preferredCompletionDate: inDays(-3), urgency: "standard" })).status).toBe(400); // past
+    expect((await send({ completionPreference: "by_date", preferredCompletionDate: "2027-02-30", urgency: "standard" })).status).toBe(400); // not a real date
+    expect((await send({ completionPreference: "flexible", urgency: "asap" })).status).toBe(400);
+    expect((await send({ completionPreference: "flexible", urgency: "urgent", urgencyNotes: "x".repeat(501) })).status).toBe(400);
     expect(db.table("enquiries")).toHaveLength(0);
   });
 });

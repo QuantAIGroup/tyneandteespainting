@@ -8,7 +8,8 @@
  * Step 3  Room condition + number of coats
  * Step 4  Upload up to six photos
  * Step 5  See the estimate with a full breakdown
- * Step 6  Send your details → saved as an enquiry with a reference number
+ * Step 6  When and how urgently the work is wanted, plus contact details
+ *         → saved as an enquiry with a reference number
  *
  * The price shown here uses the same pricing engine as the server. The server
  * recalculates it when the enquiry is saved, so the saved price can't be tampered with.
@@ -16,11 +17,11 @@
 import { useMemo, useRef, useState, type FormEvent } from "react";
 import { useSearchParams } from "next/navigation";
 import Link from "next/link";
-import { ArrowLeft, ArrowRight, BedDouble, CheckCircle2, Layers, Loader2, Pencil, PaintRoller, Sofa, Trash2, Square } from "lucide-react";
+import { ArrowLeft, ArrowRight, BedDouble, CheckCircle2, Layers, Loader2, Pencil, PaintRoller, Sofa, Square, Undo2, X } from "lucide-react";
 import { calculateQuote } from "@/lib/pricing/engine";
 import { INSPECTION_MESSAGE } from "@/lib/pricing/extras";
 import type { ExtraKind, PricingSettings } from "@/lib/pricing/types";
-import { customerDetailsSchema, type CustomerDetails } from "@/lib/enquiry";
+import { MAX_COMPLETION_DAYS_AHEAD, MAX_URGENCY_NOTES, addDays, customerDetailsSchema, jobTimingSchema, ukToday, type CompletionPreference, type CustomerDetails, type JobTimingInput, type UrgencyLevel } from "@/lib/enquiry";
 import { LIMITS } from "@/lib/pricing/schema";
 import { Button, buttonClasses } from "@/components/ui/Button";
 import { Alert, Field, Input, Select, Textarea } from "@/components/ui/Form";
@@ -36,15 +37,20 @@ import { PhotoUploader, type UploadedPhoto } from "./PhotoUploader";
 import { QuoteBreakdown, ESTIMATE_STATEMENT } from "./QuoteBreakdown";
 import { RoomDiagram, SkirtingDiagram } from "./MeasureDiagram";
 import { CallToDiscuss } from "@/components/CallToDiscuss";
+import { ChoiceCards, SELECTED_CARD, SelectedBadge, UNSELECTED_CARD } from "./Selection";
 
 const STEPS = ["Select your service", "Enter measurements", "Upload photographs", "Your estimate"] as const;
 
-const ADD_OPTIONS: { kind: ItemKind; label: string; note: string; icon: typeof BedDouble }[] = [
-  { kind: "bedroom", label: "Bedroom", note: "Walls – enter the room size", icon: BedDouble },
-  { kind: "living_room", label: "Living room", note: "Walls – enter the room size", icon: Sofa },
-  { kind: "ceiling", label: "Ceiling Painting", note: "Enter the ceiling length and width", icon: Square },
-  { kind: "skirting", label: "Skirting Boards", note: "Enter the total length in metres", icon: Layers },
+const ADD_OPTIONS: { kind: ItemKind; label: string; another: string; note: string; icon: typeof BedDouble }[] = [
+  { kind: "bedroom", label: "Bedroom", another: "Add another bedroom", note: "Walls – enter the room size", icon: BedDouble },
+  { kind: "living_room", label: "Living room", another: "Add another living room", note: "Walls – enter the room size", icon: Sofa },
+  { kind: "ceiling", label: "Ceiling Painting", another: "Add another ceiling", note: "Enter the ceiling length and width", icon: Square },
+  { kind: "skirting", label: "Skirting Boards", another: "Add more skirting boards", note: "Enter the total length in metres", icon: Layers },
 ];
+
+type TimingDraft = { completionPreference: CompletionPreference; preferredCompletionDate: string; urgency: UrgencyLevel; urgencyNotes: string };
+type TimingErrors = Partial<Record<keyof TimingDraft, string>>;
+const DEFAULT_TIMING: TimingDraft = { completionPreference: "flexible", preferredCompletionDate: "", urgency: "standard", urgencyNotes: "" };
 
 type CustomerDraft = {
   fullName: string;
@@ -77,6 +83,15 @@ export function QuoteCalculator({ pricing, uploadsEnabled, phone }: { pricing: P
   const [submitting, setSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState<string | null>(null);
   const [reference, setReference] = useState<string | null>(null);
+  const [timing, setTiming] = useState<TimingDraft>(DEFAULT_TIMING);
+  const [timingErrors, setTimingErrors] = useState<TimingErrors>({});
+  /** Changes one timing answer and clears any error shown for it */
+  const setTimingField = <K extends keyof TimingDraft>(key: K, value: TimingDraft[K]) => {
+    setTiming((t) => ({ ...t, [key]: value }));
+    setTimingErrors((e) => (e[key] || (key === "completionPreference" && e.preferredCompletionDate) ? { ...e, [key]: undefined, ...(key === "completionPreference" ? { preferredCompletionDate: undefined } : {}) } : e));
+  };
+  /** The last removal, so the customer can undo it straight away */
+  const [undo, setUndo] = useState<{ message: string; items: ItemDraft[] } | null>(null);
   const topRef = useRef<HTMLDivElement>(null);
   const draftIdRef = useRef<string | null>(null);
   const getDraftId = () => (draftIdRef.current ??= crypto.randomUUID());
@@ -85,13 +100,38 @@ export function QuoteCalculator({ pricing, uploadsEnabled, phone }: { pricing: P
   const validations = useMemo(() => Object.fromEntries(items.map((i) => [i.id, validateDraft(i)])), [items]);
   const allValid = items.length > 0 && items.every((i) => validations[i.id].item !== null);
 
-  const update = (id: string, patch: Partial<ItemDraft>) => setItems((prev) => prev.map((i) => (i.id === id ? ({ ...i, ...patch } as ItemDraft) : i)));
-  const addItem = (kind: ItemKind) => setItems((prev) => [...prev, createItem(kind, prev, pricing.standardCoats)]);
-  const removeItem = (id: string) => setItems((prev) => prev.filter((i) => i.id !== id));
-  const addExtra = (kind: ExtraKind) => setItems((prev) => (prev.some((i) => i.type === "extra" && i.extra === kind) ? prev : [...prev, createExtra(kind)]));
+  const update = (id: string, patch: Partial<ItemDraft>) => {
+    setUndo(null);
+    setItems((prev) => prev.map((i) => (i.id === id ? ({ ...i, ...patch } as ItemDraft) : i)));
+  };
+  const addItem = (kind: ItemKind) => {
+    setUndo(null);
+    setItems((prev) => [...prev, createItem(kind, prev, pricing.standardCoats)]);
+  };
+  /**
+   * Removes rooms/services/extras completely: their measurements, condition answers and
+   * prices go with them, so they are no longer in the total or in the enquiry that's sent.
+   * They can be added again at any time, or the removal undone straight away.
+   */
+  const removeItems = (ids: string[], message: string) => {
+    if (ids.length === 0) return;
+    setUndo({ message, items });
+    setItems(items.filter((i) => !ids.includes(i.id)));
+  };
+  const removeItem = (id: string) => {
+    const item = items.find((i) => i.id === id);
+    if (item) removeItems([id], `${item.label} removed.`);
+  };
+  const addExtra = (kind: ExtraKind) => {
+    setUndo(null);
+    setItems((prev) => (prev.some((i) => i.type === "extra" && i.extra === kind) ? prev : [...prev, createExtra(kind)]));
+  };
   const changeExtra = (kind: ExtraKind, quantity: number | null) =>
     setItems((prev) => prev.map((i) => (i.type === "extra" && i.extra === kind ? { ...i, quantity } : i)));
-  const removeExtra = (kind: ExtraKind) => setItems((prev) => prev.filter((i) => !(i.type === "extra" && i.extra === kind)));
+  const removeExtra = (kind: ExtraKind) => {
+    const extra = items.find((i) => i.type === "extra" && i.extra === kind);
+    if (extra) removeItems([extra.id], `${extra.label} removed.`);
+  };
   const measured = items.filter(isMeasured);
   const extras = items.filter((i): i is ExtraDraft => i.type === "extra");
   const extraErrors = Object.fromEntries(extras.map((e) => [e.id, Object.values(validations[e.id]?.errors ?? {})[0]]));
@@ -105,6 +145,7 @@ export function QuoteCalculator({ pricing, uploadsEnabled, phone }: { pricing: P
 
   function goTo(next: number) {
     setStepError(null);
+    setUndo(null);
     setStep(next);
     requestAnimationFrame(() => topRef.current?.scrollIntoView({ behavior: "smooth", block: "start" }));
   }
@@ -128,6 +169,21 @@ export function QuoteCalculator({ pricing, uploadsEnabled, phone }: { pricing: P
       preferredStartDate: customer.preferredStartDate || undefined,
       comments: customer.comments || undefined,
     });
+    const timingInput: JobTimingInput = {
+      completionPreference: timing.completionPreference,
+      preferredCompletionDate: timing.completionPreference === "by_date" ? timing.preferredCompletionDate : undefined,
+      urgency: timing.urgency,
+      urgencyNotes: timing.urgency !== "standard" ? timing.urgencyNotes || undefined : undefined,
+    };
+    const parsedTiming = jobTimingSchema.safeParse(timingInput);
+    const tErrs: TimingErrors = {};
+    if (!parsedTiming.success) {
+      for (const issue of parsedTiming.error.issues) {
+        const key = issue.path[0] as keyof TimingDraft;
+        if (!tErrs[key]) tErrs[key] = issue.message;
+      }
+    }
+    setTimingErrors(tErrs);
     if (!parsed.success) {
       const errs: Partial<Record<keyof CustomerDetails, string>> = {};
       for (const issue of parsed.error.issues) {
@@ -138,6 +194,7 @@ export function QuoteCalculator({ pricing, uploadsEnabled, phone }: { pricing: P
       return;
     }
     setCustomerErrors({});
+    if (!parsedTiming.success) return;
     const finalItems = validItems(items);
     if (finalItems.length !== items.length) return setSubmitError("Some measurements are missing. Please go back and check them.");
 
@@ -150,6 +207,7 @@ export function QuoteCalculator({ pricing, uploadsEnabled, phone }: { pricing: P
           draftId: getDraftId(),
           items: finalItems,
           customer: parsed.data,
+          timing: timingInput,
           photos: photos.filter((p) => p.status === "done" && p.path).map((p) => ({ path: p.path, fileName: p.fileName, contentType: p.contentType, size: p.size })),
           website: customer.website,
         }),
@@ -224,25 +282,60 @@ export function QuoteCalculator({ pricing, uploadsEnabled, phone }: { pricing: P
               </h2>
               <p className="mt-2 text-ink-700">Add each room separately – for example Bedroom 1, Bedroom 2 and the living room. Every option shows its price, and your estimate updates as you go.</p>
               <div className="mt-6 grid gap-3 sm:grid-cols-2">
-                {ADD_OPTIONS.map(({ kind, label, note, icon: Icon }) => (
-                  <button
-                    key={kind}
-                    type="button"
-                    onClick={() => addItem(kind)}
-                    disabled={items.length >= LIMITS.maxItems}
-                    className="flex items-center gap-4 rounded-2xl bg-white p-4 text-left ring-1 ring-ink-900/12 transition hover:bg-grey-50 hover:ring-brand-600 disabled:opacity-50"
-                  >
-                    <span className="grid size-11 shrink-0 place-items-center rounded-lg bg-grey-100 text-brand-700">
-                      <Icon className="size-5" aria-hidden />
-                    </span>
-                    <span className="flex-1">
-                      <span className="block font-medium text-ink-950">+ Add {label}</span>
-                      <span className="block text-sm font-semibold text-brand-600">{optionPrice(kind, pricing)}</span>
-                      <span className="block text-sm text-ink-600">{note}</span>
-                    </span>
-                  </button>
-                ))}
+                {ADD_OPTIONS.map(({ kind, label, another, note, icon: Icon }) => {
+                  const chosen = measured.filter((i) => i.type === kind);
+                  const selected = chosen.length > 0;
+                  return (
+                    <div key={kind} className={`flex flex-col rounded-2xl transition ${selected ? SELECTED_CARD : `${UNSELECTED_CARD} hover:ring-brand-600`}`}>
+                      <button
+                        type="button"
+                        onClick={() => addItem(kind)}
+                        disabled={items.length >= LIMITS.maxItems}
+                        className={`flex flex-1 items-center gap-4 rounded-2xl p-4 text-left transition disabled:opacity-50 ${selected ? "" : "hover:bg-grey-50"}`}
+                      >
+                        <span className={`grid size-11 shrink-0 place-items-center rounded-lg ${selected ? "bg-brand-600 text-white" : "bg-grey-100 text-brand-700"}`}>
+                          <Icon className="size-5" aria-hidden />
+                        </span>
+                        <span className="flex-1">
+                          <span className="block font-medium text-ink-950">{selected ? `+ ${another}` : `+ Add ${label}`}</span>
+                          <span className="block text-sm font-semibold text-brand-600">{optionPrice(kind, pricing)}</span>
+                          <span className="block text-sm text-ink-600">{note}</span>
+                        </span>
+                      </button>
+                      {selected && (
+                        <div className="flex flex-wrap items-center justify-between gap-2 border-t border-brand-600/20 px-4 py-2.5">
+                          <SelectedBadge count={chosen.length} />
+                          <button
+                            type="button"
+                            onClick={() => removeItems(chosen.map((i) => i.id), chosen.length > 1 ? `${chosen.length} × ${label} removed.` : `${chosen[0].label} removed.`)}
+                            className="inline-flex min-h-10 items-center gap-1.5 rounded-full bg-white px-4 text-sm font-semibold text-red-700 ring-1 ring-red-700/30 transition hover:bg-red-50"
+                          >
+                            <X className="size-4" aria-hidden />
+                            {chosen.length > 1 ? `Remove all ${chosen.length}` : "Remove"}
+                            <span className="sr-only"> {label.toLowerCase()}</span>
+                          </button>
+                        </div>
+                      )}
+                    </div>
+                  );
+                })}
               </div>
+
+              {undo && (
+                <div role="status" className="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-xl bg-ink-950 px-4 py-3 text-[15px] text-white">
+                  <span>{undo.message} Your estimate has been updated.</span>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setItems(undo.items);
+                      setUndo(null);
+                    }}
+                    className="inline-flex min-h-10 items-center gap-1.5 rounded-full bg-white px-4 text-sm font-semibold text-ink-950 hover:bg-brand-50"
+                  >
+                    <Undo2 className="size-4" aria-hidden /> Undo
+                  </button>
+                </div>
+              )}
 
               <h3 className="mt-10 font-sans text-lg font-semibold">Your rooms and services ({measured.length})</h3>
               {measured.length === 0 ? (
@@ -250,12 +343,13 @@ export function QuoteCalculator({ pricing, uploadsEnabled, phone }: { pricing: P
               ) : (
                 <ul className="mt-3 divide-y divide-ink-900/8 rounded-2xl bg-white ring-1 ring-ink-900/10">
                   {measured.map((item) => (
-                    <li key={item.id} className="flex items-center gap-3 px-4 py-3">
+                    <li key={item.id} className="flex flex-wrap items-center gap-x-3 gap-y-1.5 px-4 py-3 sm:flex-nowrap">
                       <PaintRoller className="size-5 shrink-0 text-brand-600" aria-hidden />
                       <label className="sr-only" htmlFor={`label-${item.id}`}>
                         Name for this item
                       </label>
-                      <div className="relative flex-1">
+                      {/* Phones: name on its own line, price and Remove underneath. Wider screens: one line. */}
+                      <div className="relative min-w-0 flex-1 basis-[calc(100%-2rem)] sm:basis-auto">
                         <input
                           id={`label-${item.id}`}
                           value={item.label}
@@ -266,12 +360,16 @@ export function QuoteCalculator({ pricing, uploadsEnabled, phone }: { pricing: P
                         />
                         <Pencil className="pointer-events-none absolute right-2 top-1/2 size-3.5 -translate-y-1/2 text-ink-600/50" aria-hidden />
                       </div>
-                      <span className="shrink-0 text-right text-sm font-semibold text-ink-800">
+                      <span className="ml-8 min-w-0 flex-1 text-sm font-semibold text-ink-800 sm:ml-0 sm:flex-none sm:shrink-0 sm:text-right">
                         {quote.lines.some((l) => l.itemId === item.id) ? itemPriceText(item) : optionPrice(item.type, pricing)}
                       </span>
-                      <button type="button" onClick={() => removeItem(item.id)} className="grid size-10 place-items-center rounded-md text-ink-600 hover:bg-red-50 hover:text-red-700">
-                        <Trash2 className="size-4" aria-hidden />
-                        <span className="sr-only">Remove {item.label}</span>
+                      <button
+                        type="button"
+                        onClick={() => removeItem(item.id)}
+                        className="inline-flex min-h-10 shrink-0 items-center gap-1 rounded-full px-3 text-sm font-semibold text-red-700 ring-1 ring-red-700/30 hover:bg-red-50"
+                      >
+                        <X className="size-4" aria-hidden />
+                        Remove<span className="sr-only"> {item.label}</span>
                       </button>
                     </li>
                   ))}
@@ -453,6 +551,74 @@ export function QuoteCalculator({ pricing, uploadsEnabled, phone }: { pricing: P
                   <Field label="Preferred start date (optional)" htmlFor="q-date" error={customerErrors.preferredStartDate} hint="We'll confirm availability with you.">
                     <Input id="q-date" type="date" value={customer.preferredStartDate} onChange={(e) => setCustomer({ ...customer, preferredStartDate: e.target.value })} />
                   </Field>
+                  <div className="space-y-6 rounded-xl bg-grey-50 p-4 ring-1 ring-grey-200 sm:p-5">
+                    <ChoiceCards<CompletionPreference>
+                      name="completion-preference"
+                      legend="When would you like the work completed?"
+                      value={timing.completionPreference}
+                      onChange={(v) => setTimingField("completionPreference", v)}
+                      error={timingErrors.completionPreference}
+                      options={[
+                        { value: "flexible", title: "No specific date – I'm flexible" },
+                        { value: "by_date", title: "I need it completed by a certain date" },
+                      ]}
+                    />
+                    {timing.completionPreference === "by_date" && (
+                      <Field
+                        label="Preferred completion date"
+                        htmlFor="q-completion-date"
+                        required
+                        error={timingErrors.preferredCompletionDate}
+                        hint="This is a requested date, not a guaranteed booking. We'll confirm what's possible when we speak."
+                      >
+                        <Input
+                          id="q-completion-date"
+                          type="date"
+                          min={addDays(ukToday(), 1)}
+                          max={addDays(ukToday(), MAX_COMPLETION_DAYS_AHEAD)}
+                          value={timing.preferredCompletionDate}
+                          invalid={!!timingErrors.preferredCompletionDate}
+                          aria-describedby={timingErrors.preferredCompletionDate ? "q-completion-date-error" : "q-completion-date-hint"}
+                          onChange={(e) => setTimingField("preferredCompletionDate", e.target.value)}
+                        />
+                      </Field>
+                    )}
+
+                    <ChoiceCards<UrgencyLevel>
+                      name="urgency"
+                      legend="How urgently do you need the work completed?"
+                      value={timing.urgency}
+                      onChange={(v) => setTimingField("urgency", v)}
+                      error={timingErrors.urgency}
+                      options={[
+                        { value: "standard", title: "Standard – I'm flexible" },
+                        { value: "urgent", title: "Urgent – I'd like the earliest available appointment" },
+                        { value: "rush", title: "Rush – I need the work prioritised as soon as possible" },
+                      ]}
+                    />
+                    {timing.urgency !== "standard" && (
+                      <>
+                        <Field
+                          label="Tell us why you need the work urgently (optional)"
+                          htmlFor="q-urgency-notes"
+                          error={timingErrors.urgencyNotes}
+                          hint={`For example, a house sale, a new tenant moving in or a family event. Up to ${MAX_URGENCY_NOTES} characters.`}
+                        >
+                          <Textarea
+                            id="q-urgency-notes"
+                            rows={3}
+                            maxLength={MAX_URGENCY_NOTES}
+                            value={timing.urgencyNotes}
+                            invalid={!!timingErrors.urgencyNotes}
+                            onChange={(e) => setTimingField("urgencyNotes", e.target.value)}
+                          />
+                        </Field>
+                        <p className="rounded-lg bg-white p-3 text-sm leading-relaxed text-ink-800 ring-1 ring-ink-900/10">
+                          Choosing {timing.urgency === "rush" ? "rush" : "urgent"} doesn&rsquo;t change your online estimate. We&rsquo;ll check our availability, and if fitting your job in needs extra labour we&rsquo;ll explain why and agree any additional charge with you first &ndash; nothing extra is ever added without your agreement.
+                        </p>
+                      </>
+                    )}
+                  </div>
                   <Field label="Anything else we should know? (optional)" htmlFor="q-comments" error={customerErrors.comments}>
                     <Textarea id="q-comments" rows={4} value={customer.comments} onChange={(e) => setCustomer({ ...customer, comments: e.target.value })} />
                   </Field>
