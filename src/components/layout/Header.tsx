@@ -19,7 +19,7 @@ export async function Header() {
   const business = await getBusinessSettings();
   return (
     <header className="sticky top-0 z-40 border-b border-ink-950/8 bg-white">
-      <Container className="flex h-20 items-center justify-between gap-6 sm:h-24">
+      <Container className="flex h-20 items-center justify-between gap-3 sm:h-24 sm:gap-6">
         <Link href="/" aria-label={`${business.name} – home`} className="shrink-0">
           <BrandLogo name={business.name} logoUrl={business.logoUrl} />
         </Link>

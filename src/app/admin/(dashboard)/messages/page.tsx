@@ -1,8 +1,10 @@
 import { requireAdmin } from "@/lib/auth";
 import { createSessionClient } from "@/lib/supabase/server";
 import { MessageStatusButtons } from "./MessageStatusButtons";
+import { connection } from "next/server";
 
 export default async function MessagesPage() {
+  await connection(); // admin data is always read at request time, never prerendered
   await requireAdmin();
   const supabase = (await createSessionClient())!;
   const { data, error } = await supabase.from("contact_messages").select("*").order("created_at", { ascending: false }).limit(200);

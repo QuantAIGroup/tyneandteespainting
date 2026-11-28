@@ -4,8 +4,10 @@ import { createSessionClient } from "@/lib/supabase/server";
 import { isEmailConfigured } from "@/lib/notifications";
 import { isStripeConfigured, stripeMode } from "@/lib/payments/stripe";
 import { BusinessForm, PricingForm } from "./SettingsForms";
+import { connection } from "next/server";
 
 export default async function SettingsPage() {
+  await connection(); // admin data is always read at request time, never prerendered
   await requireAdmin();
   const supabase = (await createSessionClient())!;
   const { data } = await supabase.from("settings").select("key, value");

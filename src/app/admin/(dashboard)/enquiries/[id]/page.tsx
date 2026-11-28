@@ -14,6 +14,7 @@ import { StatusBadge } from "../../StatusBadge";
 import { UrgencyBadge, formatIsoDate } from "../../UrgencyBadge";
 import { EnquiryActions, NotesForm } from "./EnquiryControls";
 import { PaymentPanel } from "./PaymentPanel";
+import { connection } from "next/server";
 
 const SURFACE: Record<string, string> = { good: "Good condition", minor_defects: "Small nail holes / minor cracks (included)", major_damage: "Larger cracks or damage", bare_wood: "Bare / new wood" };
 const yesNo = (b: boolean) => (b ? "Yes" : "No");
@@ -109,6 +110,7 @@ function ItemDetails({ item }: { item: QuoteItem }) {
 }
 
 export default async function EnquiryPage({ params }: PageProps<"/admin/enquiries/[id]">) {
+  await connection(); // admin data is always read at request time, never prerendered
   await requireAdmin();
   const { id } = await params;
   if (!isUuid(id)) notFound();

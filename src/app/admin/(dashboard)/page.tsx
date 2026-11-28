@@ -7,6 +7,7 @@ import { formatPence } from "@/lib/pricing/engine";
 import { createSessionClient } from "@/lib/supabase/server";
 import { StatusBadge } from "./StatusBadge";
 import { UrgencyBadge, formatIsoDate } from "./UrgencyBadge";
+import { connection } from "next/server";
 
 interface EnquiryRow {
   id: string;
@@ -26,6 +27,7 @@ interface EnquiryRow {
 }
 
 export default async function EnquiriesPage({ searchParams }: PageProps<"/admin">) {
+  await connection(); // admin data is always read at request time, never prerendered
   await requireAdmin();
   const { status } = await searchParams;
   const filter = typeof status === "string" && ENQUIRY_STATUSES.some((s) => s.id === status) ? status : null;

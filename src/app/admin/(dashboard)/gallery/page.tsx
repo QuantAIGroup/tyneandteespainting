@@ -2,8 +2,10 @@ import { requireAdmin } from "@/lib/auth";
 import { GALLERY_CATEGORIES, galleryPublicUrl } from "@/lib/gallery";
 import { createSessionClient } from "@/lib/supabase/server";
 import { GalleryItemControls, GalleryUploadForm } from "./GalleryAdmin";
+import { connection } from "next/server";
 
 export default async function AdminGalleryPage() {
+  await connection(); // admin data is always read at request time, never prerendered
   await requireAdmin();
   const supabase = (await createSessionClient())!;
   const { data } = await supabase.from("gallery_items").select("*").order("created_at", { ascending: false });
