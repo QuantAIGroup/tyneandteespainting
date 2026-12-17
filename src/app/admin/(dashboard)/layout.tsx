@@ -13,6 +13,7 @@ export const metadata: Metadata = { title: "Admin", robots: { index: false, foll
 const NAV = [
   { href: "/admin", label: "Enquiries" },
   { href: "/admin/messages", label: "Messages" },
+  { href: "/admin/scans", label: "Room scans" },
   { href: "/admin/settings", label: "Prices & details" },
   { href: "/admin/gallery", label: "Gallery" },
 ];

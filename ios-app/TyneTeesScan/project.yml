@@ -1,0 +1,29 @@
+# XcodeGen project file. On a Mac run:  brew install xcodegen && xcodegen
+# That creates TyneTeesScan.xcodeproj, which you open in Xcode.
+name: TyneTeesScan
+options:
+  bundleIdPrefix: uk.co.tyneandteespainting
+  deploymentTarget:
+    iOS: "17.0"
+targets:
+  TyneTeesScan:
+    type: application
+    platform: iOS
+    sources: [Sources]
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: uk.co.tyneandteespainting.roomscan
+        SWIFT_VERSION: "5.0"
+        TARGETED_DEVICE_FAMILY: "1,2"
+        MARKETING_VERSION: "1.0"
+        CURRENT_PROJECT_VERSION: "1"
+        GENERATE_INFOPLIST_FILE: YES
+        INFOPLIST_KEY_CFBundleDisplayName: "T&T Room Scan"
+        INFOPLIST_KEY_NSCameraUsageDescription: "The camera and LiDAR sensor are used to measure the room for your painting quote."
+        INFOPLIST_KEY_UILaunchScreen_Generation: YES
+        INFOPLIST_KEY_UIApplicationSceneManifest_Generation: YES
+        INFOPLIST_KEY_UISupportedInterfaceOrientations_iPhone: UIInterfaceOrientationPortrait
+        INFOPLIST_KEY_UISupportedInterfaceOrientations_iPad: "UIInterfaceOrientationPortrait UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight"
+        # Put your Apple Developer Team ID here (Xcode → Signing & Capabilities also works)
+        DEVELOPMENT_TEAM: ""
+        CODE_SIGN_STYLE: Automatic
