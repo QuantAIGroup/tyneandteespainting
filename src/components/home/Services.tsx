@@ -52,6 +52,7 @@ export function Services({ pricing, headingLevel = "h2" }: { pricing: PricingSet
                   <div className="mt-5">
                     <p className="text-sm text-ink-600">Starting labour price</p>
                     <p className="text-3xl font-extrabold text-brand-600">{price.from}</p>
+                    <p className="mt-1 text-sm text-ink-600">{price.detail}</p>
                   </div>
                   <Link href={`/quote?add=${service.calculatorItem}`} className={buttonClasses("primary", "md", "mt-5 w-full font-bold")}>
                     Get a Quote <ArrowRight className="size-4" aria-hidden />
