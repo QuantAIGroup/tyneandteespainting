@@ -1,6 +1,8 @@
+import { Suspense } from "react";
 import { Footer } from "@/components/layout/Footer";
 import { Header } from "@/components/layout/Header";
 import { MobileCallBar } from "@/components/layout/MobileCallBar";
+import { MetaTracking } from "@/components/tracking/MetaTracking";
 import { getBusinessSettings } from "@/lib/settings";
 
 export default async function SiteLayout({ children }: { children: React.ReactNode }) {
@@ -16,6 +18,9 @@ export default async function SiteLayout({ children }: { children: React.ReactNo
       {/* Space so the fixed mobile call bar never covers the footer */}
       <div className="h-[72px] lg:hidden" aria-hidden />
       <MobileCallBar phone={business.phone} />
+      <Suspense fallback={null}>
+        <MetaTracking />
+      </Suspense>
     </>
   );
 }
