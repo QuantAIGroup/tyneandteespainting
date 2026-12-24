@@ -3,6 +3,8 @@ import { MapPin, Phone } from "lucide-react";
 import { getBusinessSettings } from "@/lib/settings";
 import { isPlaceholder, telHref } from "@/config/site";
 import { BrandLogo } from "@/components/brand/BrandLogo";
+import { CookieSettingsButton } from "@/components/tracking/MetaTracking";
+import { trackingEnabled } from "@/lib/meta-pixel";
 import { Container } from "@/components/ui/Container";
 
 const LINKS = [
@@ -56,6 +58,11 @@ export async function Footer() {
                 </Link>
               </li>
             ))}
+            {trackingEnabled && (
+              <li>
+                <CookieSettingsButton className="cursor-pointer text-left text-ink-800 hover:text-brand-600" />
+              </li>
+            )}
           </ul>
         </nav>
       </Container>

@@ -22,6 +22,7 @@ import { calculateQuote } from "@/lib/pricing/engine";
 import { INSPECTION_MESSAGE } from "@/lib/pricing/extras";
 import type { ExtraKind, PricingSettings } from "@/lib/pricing/types";
 import { MAX_COMPLETION_DAYS_AHEAD, MAX_URGENCY_NOTES, addDays, customerDetailsSchema, jobTimingSchema, ukToday, type CompletionPreference, type CustomerDetails, type JobTimingInput, type UrgencyLevel } from "@/lib/enquiry";
+import { trackEstimateSeen, trackLead } from "@/lib/meta-pixel";
 import { LIMITS } from "@/lib/pricing/schema";
 import { Button, buttonClasses } from "@/components/ui/Button";
 import { Alert, Field, Input, Select, Textarea } from "@/components/ui/Form";
@@ -158,6 +159,7 @@ export function QuoteCalculator({ pricing, uploadsEnabled, phone }: { pricing: P
       return setStepError("Please check the highlighted measurements.");
     }
     if (step === 2 && photos.some((p) => p.status === "uploading")) return setStepError("Please wait for your photos to finish uploading.");
+    if (step === 2) trackEstimateSeen();
     goTo(step + 1);
   }
 
@@ -215,6 +217,7 @@ export function QuoteCalculator({ pricing, uploadsEnabled, phone }: { pricing: P
       const json = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(json.error || "Something went wrong. Please try again.");
       setReference(json.reference);
+      trackLead("quote_calculator");
       requestAnimationFrame(() => topRef.current?.scrollIntoView({ behavior: "smooth", block: "start" }));
     } catch (err) {
       setSubmitError(err instanceof Error ? err.message : "Something went wrong. Please try again.");

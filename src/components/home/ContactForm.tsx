@@ -3,6 +3,7 @@
 import { useState, type FormEvent } from "react";
 import { CalendarCheck, Loader2 } from "lucide-react";
 import { Button } from "@/components/ui/Button";
+import { trackLead } from "@/lib/meta-pixel";
 import { Alert, Field, Input, Select, Textarea } from "@/components/ui/Form";
 
 export const SERVICE_OPTIONS = ["Bedroom painting", "Living room painting", "Skirting board painting", "Ceiling painting", "More than one room", "Not sure yet"] as const;
@@ -23,6 +24,7 @@ export function ContactForm() {
       const json = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(json.error || "Something went wrong. Please try again.");
       form.reset();
+      trackLead("contact_form");
       setStatus({ state: "sent" });
     } catch (err) {
       setStatus({ state: "error", message: err instanceof Error ? err.message : "Something went wrong." });
