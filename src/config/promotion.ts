@@ -23,8 +23,8 @@ export const PROMOTION: Promotion = {
   name: "Christmas offer",
   percentOff: 20,
   startsAt: "2026-12-26T00:00:00Z",
-  endsAt: "2027-01-07T00:00:00Z",
-  lastDayLabel: "6 January 2027",
+  endsAt: "2027-02-01T00:00:00Z",
+  lastDayLabel: "31 January 2027",
 };
 
 /** The offer running at this moment, or null. */
