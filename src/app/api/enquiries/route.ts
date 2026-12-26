@@ -14,6 +14,7 @@ import { LIMITS, quoteItemsSchema } from "@/lib/pricing/schema";
 import { buildQuoteRoomRows } from "@/lib/quote-rooms";
 import { getPricingSettingsUncached } from "@/lib/settings";
 import { createAdminClient } from "@/lib/supabase/admin";
+import { promotionAt } from "@/config/promotion";
 import { SITE } from "@/config/site";
 
 /** Largest estimate for a single room or extra (£1,000,000) – the database limit. */
@@ -91,7 +92,7 @@ export async function POST(request: Request) {
     console.error(err);
     return NextResponse.json({ error: "Something went wrong. Please try again in a moment." }, { status: 500 });
   }
-  const quote = calculateQuote(items, pricing);
+  const quote = calculateQuote(items, pricing, promotionAt(new Date()));
   // The database stores up to £1,000,000 per room or extra – anything bigger needs a conversation, not an online form
   const perItem = new Map<string, number>();
   for (const l of quote.lines) perItem.set(l.itemId, (perItem.get(l.itemId) ?? 0) + (l.amountPence ?? 0));
@@ -176,6 +177,7 @@ export async function POST(request: Request) {
     `Urgency: ${URGENCY_LABELS[timing.urgency]}`,
     timing.urgencyNotes ? `Urgency notes: ${timing.urgencyNotes}` : "",
     `Estimated labour: ${quote.hasPricedItems ? formatPence(quote.totalPence) : "Manual quote needed"}${timing.urgency === "standard" ? "" : " (normal price – no rush fee added; agree any extra charge with the customer)"}`,
+    quote.discount ? `${quote.discount.name}: ${quote.discount.percentOff}% off already taken off (was ${formatPence(quote.discount.beforePence)})` : "",
     quote.requiresManualQuote ? "⚠ Some items need a manual quotation" : "",
     quote.needsReview ? "⚠ Some items are flagged for review" : "",
     `Photos: ${photos.length}`,

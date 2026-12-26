@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { getBusinessSettings } from "@/lib/settings";
 import { telHref } from "@/config/site";
+import { getPromotion } from "@/lib/promotion";
 import { Container } from "@/components/ui/Container";
 import { BusinessContact } from "@/components/BusinessContact";
 import { CancellationPolicy } from "@/components/CancellationPolicy";
@@ -17,7 +18,7 @@ export const metadata: Metadata = {
  * before relying on them.
  */
 export default async function TermsPage() {
-  const business = await getBusinessSettings();
+  const [business, promotion] = await Promise.all([getBusinessSettings(), getPromotion()]);
   return (
     <Container className="max-w-3xl py-14 sm:py-20">
       <h1 className="text-4xl">Terms and Conditions</h1>
@@ -28,6 +29,15 @@ export default async function TermsPage() {
           Estimates from our online calculator are free and are based on the measurements and information you give us. They cover labour only. An estimate is not a booking and
           no payment is taken for it. Some items (for example sash windows, decorative radiators, complex woodwork or wallpapering) need an inspection and a separate quotation.
         </p>
+        {promotion && (
+          <p>
+            <strong>
+              {promotion.name} – {promotion.percentOff}% off labour:
+            </strong>{" "}
+            applies to online estimates sent to us by the end of {promotion.lastDayLabel}. The calculator takes it off your labour total automatically, so you don&rsquo;t need a code.
+            It doesn&rsquo;t cover paint or materials, or items that need an inspection and a separate quotation.
+          </p>
+        )}
         <h2>2. Your confirmed price</h2>
         <p>
           We will review your details and photographs, speak with you, and then confirm a fixed labour price for the agreed work. If the work turns out to be different from what

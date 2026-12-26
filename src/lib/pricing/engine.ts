@@ -14,7 +14,8 @@
  *  5. Price counted extras: quantity × fixed price (e.g. 3 door frames × £30).
  *     Extras that need an inspection never get an automatic price.
  *  6. Add everything together (optional rounding – switched off by default).
- *  7. Return a clear line-by-line breakdown. Every line has either a price or
+ *  7. Take any seasonal offer (config/promotion.ts) off the labour total.
+ *  8. Return a clear line-by-line breakdown. Every line has either a price or
  *     a clear "inspection and separate quotation required" status.
  *
  * Labour only – materials are never included. There are no hourly rates.
@@ -23,6 +24,7 @@ import { EXTRAS, INSPECTION_MESSAGE, describeQuantity, isFixedExtra } from "./ex
 import { LARGE_AREA } from "./schema";
 import type {
   CeilingItem,
+  DiscountOffer,
   ExtraItem,
   LineCategory,
   PaintedRoomItem,
@@ -211,7 +213,7 @@ export function priceExtra(item: ExtraItem, settings: PricingSettings): { line: 
 }
 
 /** Calculate a full quotation from a list of rooms/services. */
-export function calculateQuote(items: QuoteItem[], settings: PricingSettings): QuoteResult {
+export function calculateQuote(items: QuoteItem[], settings: PricingSettings, offer: DiscountOffer | null = null): QuoteResult {
   const lines: QuoteLine[] = [];
   const flags: QuoteFlag[] = [];
 
@@ -247,14 +249,16 @@ export function calculateQuote(items: QuoteItem[], settings: PricingSettings): Q
   }
 
   const subtotalPence = lines.reduce((sum, line) => sum + (line.amountPence ?? 0), 0);
-  const totalPence = roundToNearestPounds(subtotalPence, settings.roundToNearest);
+  const beforePence = roundToNearestPounds(subtotalPence, settings.roundToNearest);
+  const discountPence = offer ? Math.round((beforePence * offer.percentOff) / 100) : 0;
 
   return {
     lines,
     flags,
     subtotalPence,
-    roundingAdjustmentPence: totalPence - subtotalPence,
-    totalPence,
+    roundingAdjustmentPence: beforePence - subtotalPence,
+    ...(offer && discountPence > 0 ? { discount: { name: offer.name, percentOff: offer.percentOff, beforePence, amountPence: discountPence } } : {}),
+    totalPence: beforePence - discountPence,
     requiresManualQuote: flags.some((f) => f.severity === "manual"),
     needsReview: flags.some((f) => f.severity === "review"),
     hasPricedItems: lines.some((l) => l.status === "priced"),

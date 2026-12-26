@@ -143,6 +143,18 @@ export interface QuoteFlag {
   message: string;
 }
 
+/** The offer to apply to a quotation. */
+export interface DiscountOffer {
+  name: string;
+  percentOff: number;
+}
+
+export interface QuoteDiscount extends DiscountOffer {
+  /** Total before the discount. */
+  beforePence: number;
+  amountPence: number;
+}
+
 export interface QuoteResult {
   lines: QuoteLine[];
   flags: QuoteFlag[];
@@ -150,7 +162,9 @@ export interface QuoteResult {
   subtotalPence: number;
   /** Difference added (or removed) by rounding. */
   roundingAdjustmentPence: number;
-  /** Rounded total of all automatically priced items. */
+  /** Seasonal offer taken off the total. Missing when no offer was running. */
+  discount?: QuoteDiscount;
+  /** Rounded total of all automatically priced items, after any discount. */
   totalPence: number;
   requiresManualQuote: boolean;
   needsReview: boolean;
