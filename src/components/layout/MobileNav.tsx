@@ -32,7 +32,7 @@ export function MobileNav({ links }: { links: { href: string; label: string }[] 
         <span className="sr-only">{open ? "Close menu" : "Open menu"}</span>
       </button>
       {open && (
-        <div id="mobile-menu" className="fixed inset-x-0 top-20 bottom-[72px] sm:top-24 z-50 overflow-y-auto border-t border-ink-950/8 bg-white px-5 pb-10 pt-2">
+        <div id="mobile-menu" className="absolute inset-x-0 top-full h-[calc(100dvh-5rem-72px)] sm:h-[calc(100dvh-6rem-72px)] z-50 overflow-y-auto border-t border-ink-950/8 bg-white px-5 pb-10 pt-2">
           <nav aria-label="Mobile" className="flex flex-col">
             {links.map((link) => {
               const active = isActive(pathname, link.href);

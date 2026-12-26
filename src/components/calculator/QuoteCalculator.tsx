@@ -38,6 +38,9 @@ import { PhotoUploader, type UploadedPhoto } from "./PhotoUploader";
 import { QuoteBreakdown, ESTIMATE_STATEMENT } from "./QuoteBreakdown";
 import { RoomDiagram, SkirtingDiagram } from "./MeasureDiagram";
 import { CallToDiscuss } from "@/components/CallToDiscuss";
+import { useLivePromotion } from "@/components/promotion/useLivePromotion";
+import type { Promotion } from "@/config/promotion";
+import { DiscountNote } from "./DiscountNote";
 import { ChoiceCards, SELECTED_CARD, SelectedBadge, UNSELECTED_CARD } from "./Selection";
 
 const STEPS = ["Select your service", "Enter measurements", "Upload photographs", "Your estimate"] as const;
@@ -68,7 +71,7 @@ const EMPTY_CUSTOMER: CustomerDraft = { fullName: "", email: "", phone: "", post
 
 const VALID_KINDS: ItemKind[] = ["bedroom", "living_room", "skirting", "ceiling"];
 
-export function QuoteCalculator({ pricing, uploadsEnabled, phone }: { pricing: PricingSettings; uploadsEnabled: boolean; phone: string }) {
+export function QuoteCalculator({ pricing, promotion, uploadsEnabled, phone }: { pricing: PricingSettings; promotion: Promotion | null; uploadsEnabled: boolean; phone: string }) {
   const searchParams = useSearchParams();
   const [items, setItems] = useState<ItemDraft[]>(() => {
     const add = searchParams.get("add") as ItemKind | null;
@@ -97,7 +100,8 @@ export function QuoteCalculator({ pricing, uploadsEnabled, phone }: { pricing: P
   const draftIdRef = useRef<string | null>(null);
   const getDraftId = () => (draftIdRef.current ??= crypto.randomUUID());
 
-  const quote = useMemo(() => calculateQuote(validItems(items), pricing), [items, pricing]);
+  const offer = useLivePromotion(promotion);
+  const quote = useMemo(() => calculateQuote(validItems(items), pricing, offer), [items, pricing, offer]);
   const validations = useMemo(() => Object.fromEntries(items.map((i) => [i.id, validateDraft(i)])), [items]);
   const allValid = items.length > 0 && items.every((i) => validations[i.id].item !== null);
 
@@ -385,7 +389,10 @@ export function QuoteCalculator({ pricing, uploadsEnabled, phone }: { pricing: P
 
               <div className="mt-8 flex items-baseline justify-between gap-4 rounded-2xl bg-ink-950 px-6 py-4 text-white" aria-live="polite">
                 <span className="text-sm font-semibold uppercase tracking-[0.14em] text-brand-300">Estimated labour so far</span>
-                <span className="text-2xl font-extrabold">{money(quote.totalPence)}</span>
+                <span className="text-right">
+                  <span className="block text-2xl font-extrabold">{money(quote.totalPence)}</span>
+                  <DiscountNote discount={quote.discount} />
+                </span>
               </div>
             </section>
           )}
@@ -678,6 +685,7 @@ export function QuoteCalculator({ pricing, uploadsEnabled, phone }: { pricing: P
               <p className="mt-2 font-bold tracking-tight text-4xl" aria-live="polite">
                 {money(quote.totalPence)}
               </p>
+              <DiscountNote discount={quote.discount} />
               {!quote.hasPricedItems && <p className="mt-1 text-xs text-brand-300">Enter measurements or quantities to see your price.</p>}
               <p className="mt-1 text-sm text-ink-100/70">Labour only · paint not included</p>
               <ul className="mt-5 space-y-2 border-t border-white/10 pt-4 text-sm">
@@ -708,7 +716,10 @@ export function QuoteCalculator({ pricing, uploadsEnabled, phone }: { pricing: P
                 <p className="text-[11px] font-semibold uppercase tracking-[0.16em] text-brand-300">Running estimate</p>
                 <p className="text-xs text-ink-100/70">Labour only · paint not included</p>
               </div>
-              <p className="font-bold tracking-tight text-2xl">{money(quote.totalPence)}</p>
+              <div className="text-right">
+                <p className="font-bold tracking-tight text-2xl">{money(quote.totalPence)}</p>
+                <DiscountNote discount={quote.discount} />
+              </div>
             </div>
           </div>
         </>

@@ -75,6 +75,20 @@ export function QuoteBreakdown({ quote, showWorking = true, title = "Your painti
             </dd>
           </div>
         )}
+        {quote.discount && (
+          <div className="space-y-1.5 pt-4 text-[15px]">
+            <div className="flex justify-between gap-4 text-ink-700">
+              <dt>Before discount</dt>
+              <dd>{money(quote.discount.beforePence)}</dd>
+            </div>
+            <div className="flex justify-between gap-4 font-bold text-brand-600">
+              <dt>
+                {quote.discount.name} – {quote.discount.percentOff}% off
+              </dt>
+              <dd>−{money(quote.discount.amountPence)}</dd>
+            </div>
+          </div>
+        )}
         <div className="flex items-baseline justify-between gap-4 py-5">
           <dt className="font-semibold uppercase tracking-wide text-ink-950">Total estimated labour</dt>
           <dd className="text-right text-4xl font-extrabold tracking-tight text-brand-600">{quote.hasPricedItems ? money(quote.totalPence) : <span className="text-xl">{INSPECTION_MESSAGE}</span>}</dd>

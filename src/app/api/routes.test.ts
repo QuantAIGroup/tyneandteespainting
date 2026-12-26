@@ -29,6 +29,12 @@ vi.mock("@/lib/settings", () => ({
   getBusinessSettings: async () => ({ name: "Tyne & Tees Painting", phone: "07444 359371", email: "", address: "", openingHours: "", logoUrl: "", verifiedClaims: [] }),
 }));
 
+// No seasonal offer unless a test turns one on, so these prices don't depend on today's date
+const promo = vi.hoisted(() => ({ on: false }));
+vi.mock("@/config/promotion", async (orig) => {
+  const real = await orig<typeof import("@/config/promotion")>();
+  return { ...real, promotionAt: () => (promo.on ? real.PROMOTION : null) };
+});
 vi.mock("@/lib/auth", () => ({ requireAdmin: vi.fn(async () => ({ id: "admin" })) }));
 vi.mock("next/cache", async (orig) => ({ ...(await orig<typeof import("next/cache")>()), refresh: vi.fn(), revalidatePath: vi.fn(), revalidateTag: vi.fn(), updateTag: vi.fn() }));
 
@@ -45,6 +51,7 @@ const json = (body: unknown) => new Request("http://localhost/api", { method: "P
 beforeEach(() => {
   db = new FakeDb();
   emails.length = 0;
+  promo.on = false;
 });
 
 // ---------------------------------------------------------------------------
@@ -65,6 +72,16 @@ describe("quote request submission", () => {
     { id: "extra-door_frame", type: "extra", label: "Door frames", extra: "door_frame", quantity: 3 },
     { id: "extra-sash_window", type: "extra", label: "Sash or unusual windows", extra: "sash_window", quantity: 1 },
   ];
+
+  it("takes the seasonal offer off the saved total and tells the business", async () => {
+    promo.on = true;
+    const res = await submitEnquiry(json({ draftId, items: [items[0]], customer, timing, photos: [] }));
+    expect(res.status).toBe(200);
+    const [enquiry] = db.table("enquiries");
+    expect(enquiry.estimated_total_pence).toBe(22560); // £282 less 20%
+    expect(enquiry.breakdown).toMatchObject({ discount: { percentOff: 20, beforePence: 28200, amountPence: 5640 } });
+    expect(emails[0].lines.join("\n")).toContain("20% off already taken off (was £282)");
+  });
 
   it("saves the enquiry, one row per room/extra, and the photo records", async () => {
     const photoPath = `pending/${draftId}/a.jpg`;

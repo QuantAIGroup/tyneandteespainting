@@ -108,3 +108,33 @@
   background: transparent;
   cursor: ew-resize;
 }
+
+/* Seasonal offer banner: six identical runs, moved along by exactly one run so the loop is seamless */
+.promo-track {
+  animation: promo-run 18s linear infinite;
+}
+.promo-track:hover,
+.promo-paused {
+  animation-play-state: paused;
+}
+@keyframes promo-run {
+  to {
+    transform: translateX(calc(-100% / 6));
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .promo-track {
+    animation: none !important;
+    margin-inline: auto;
+  }
+  .promo-copy,
+  .promo-toggle,
+  .promo-message:last-child,
+  .promo-message svg {
+    display: none;
+  }
+  .promo-message {
+    padding-inline: 0.375rem;
+    font-size: 0.8125rem;
+  }
+}
